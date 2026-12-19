@@ -1,7 +1,7 @@
 {
   "name": "@portaless/plugin-sdk",
-  "version": "0.1.0",
-  "description": "MIT-licensed public surface for third-party Portaless plugin authors: the capability catalog, manifest validation, and the typed sandbox contract. Self-contained — no AGPL code is imported.",
+  "version": "0.2.0",
+  "description": "MIT-licensed public surface for third-party Portaless plugin (Applins) authors: capability catalog, manifest validation, typed sandbox contract, hybrid Ed25519 + ML-DSA-65 v2 signing, Applins index v1 builder, and portaless-applins CLI. Self-contained — no AGPL code is imported.",
   "license": "MIT",
   "author": "Gerardo Loyola",
   "repository": {
@@ -15,14 +15,21 @@
   "keywords": [
     "portaless",
     "plugin",
+    "applins",
     "sdk",
     "capabilities",
     "sandbox",
-    "manifest"
+    "manifest",
+    "ml-dsa-65",
+    "ed25519",
+    "pqc"
   ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "portaless-applins": "./bin/portaless-applins.mjs"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -30,6 +37,7 @@
     }
   },
   "files": [
+    "bin",
     "dist",
     "LICENSE",
     "README.md"
@@ -38,14 +46,18 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && esbuild src/index.ts --bundle --format=esm --platform=neutral --outfile=dist/index.js",
+    "build": "tsc -p tsconfig.json && esbuild src/index.ts --bundle --format=esm --platform=node --packages=external --outfile=dist/index.js && esbuild src/cli.ts --bundle --format=esm --platform=node --packages=external --outfile=dist/cli.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test tests/*.test.mjs",
-    "verify:license": "node -e 'const fs=require(\"node:fs\"); const p=JSON.parse(fs.readFileSync(\"package.json\",\"utf8\")); if(p.license!==\"MIT\") process.exit(1); if(!fs.readFileSync(\"LICENSE\",\"utf8\").includes(\"MIT License\")) process.exit(1); console.log(\"[verify:license] MIT + LICENSE OK\");'",
+    "verify:license": "node -e 'const fs=require(\"node:fs\"); const p=JSON.parse(fs.readFileSync(\"package.json\",\"utf8\")); if(p.license!==\"MIT\") process.exit(1); if(!fs.readFileSync(\"LICENSE\",\"utf8\").includes(\"MIT License\")) process.exit(1); for(const dep of Object.keys(p.dependencies||{})){ const dp=JSON.parse(fs.readFileSync(\"node_modules/\"+dep+\"/package.json\",\"utf8\")); if(dp.license!==\"MIT\"){ console.error(\"Non-MIT runtime dependency:\", dep, dp.license); process.exit(1); } } console.log(\"[verify:license] MIT + LICENSE + runtime deps OK\");'",
     "smoke:tarball": "node scripts/smoke-tarball.mjs",
     "prepublishOnly": "npm run build"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@noble/post-quantum": "0.7.1"
+  },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "esbuild": "^0.27.0",
     "typescript": "~5.6.3"
   }

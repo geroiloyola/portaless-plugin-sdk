@@ -44,7 +44,19 @@ try {
 
   // 1. Runtime ESM verification
   const runtimeScript = `
-    import { capabilityRegistry, listCapabilitiesByCategory, validateManifest, PLUGIN_CAPABILITY_IDS } from '@portaless/plugin-sdk';
+    import {
+      capabilityRegistry,
+      listCapabilitiesByCategory,
+      validateManifest,
+      PLUGIN_CAPABILITY_IDS,
+      PLUGIN_SIGNATURE_V2_SCHEMA,
+      APPLINS_INDEX_SCHEMA,
+      generatePublisherKeyPair,
+      signPluginV2,
+      verifyPluginSignatureV2,
+      signApplinsIndexV1,
+      verifyApplinsIndexV1,
+    } from '@portaless/plugin-sdk';
     const total = Object.keys(capabilityRegistry).length;
     if (total !== 16) throw new Error('Expected 16 capabilities, got ' + total);
     if (PLUGIN_CAPABILITY_IDS.length !== 12) throw new Error('Expected 12 plugin ids, got ' + PLUGIN_CAPABILITY_IDS.length);
@@ -53,19 +65,50 @@ try {
     if (!ok.valid) throw new Error('valid manifest rejected: ' + JSON.stringify(ok.errors));
     const bad = validateManifest({ name: 'x', version: '1', entry: 'i.js', requestedCapabilities: [{ id: 'network:fetch', reason: 'no hosts' }], runtime: 'javascript' });
     if (bad.valid) throw new Error('invalid manifest accepted');
-    console.log('[smoke:tarball] runtime surface OK:', total, 'capabilities,', PLUGIN_CAPABILITY_IDS.length, 'requestable');
+    const keys = await generatePublisherKeyPair();
+    const sig = await signPluginV2({
+      plugin: { id: 'smoke-plugin', version: '1.0.0', coreMinVersion: '1.3.0', capabilities: ['content:read'] },
+      files: [{ path: 'dist/plugin-entry.js', sha256: 'a'.repeat(64) }],
+    }, keys);
+    if (sig.schema !== PLUGIN_SIGNATURE_V2_SCHEMA) throw new Error('unexpected v2 schema');
+    const vSig = await verifyPluginSignatureV2(sig);
+    if (!vSig.ok) throw new Error('v2 verify failed: ' + vSig.reason);
+    const idx = await signApplinsIndexV1({
+      repoId: 'smoke-repo',
+      name: 'Smoke Repo',
+      applins: [{
+        id: 'smoke-plugin',
+        name: 'Smoke Plugin',
+        version: '1.0.0',
+        capabilities: ['content:read'],
+        downloadUrl: 'https://releases.example.org/smoke-plugin-1.0.0.tgz',
+        signature: sig,
+      }],
+    }, keys);
+    if (idx.schema !== APPLINS_INDEX_SCHEMA) throw new Error('unexpected index schema');
+    const vIdx = await verifyApplinsIndexV1(idx, keys.fingerprint);
+    if (!vIdx.ok) throw new Error('index verify failed: ' + vIdx.reason);
+    console.log('[smoke:tarball] runtime surface OK:', total, 'capabilities,', PLUGIN_CAPABILITY_IDS.length, 'requestable, hybrid v2 + index v1 verified');
   `;
   writeFileSync(join(consumerDir, 'runtime.mjs'), runtimeScript, 'utf8');
   execFileSync(process.execPath, [join(consumerDir, 'runtime.mjs')], { cwd: consumerDir, stdio: 'inherit' });
+
+  // 1b. CLI binary smoke check inside isolated consumer
+  const cliBin = join(consumerDir, 'node_modules/.bin/portaless-applins');
+  execFileSync(cliBin, ['--help'], { cwd: consumerDir, stdio: 'pipe' });
 
   // 2. Type-check a consumer using every exported type
   const consumerTs = `
     import {
       capabilityRegistry, listCapabilitiesByCategory, validateManifest, PLUGIN_CAPABILITY_IDS,
+      PLUGIN_SIGNATURE_V2_SCHEMA, APPLINS_INDEX_SCHEMA,
+      buildPluginSignatureV2Canonical, buildApplinsIndexCanonical, computePublisherFingerprint,
+      generatePublisherKeyPair, signPluginV2, verifyPluginSignatureV2, signApplinsIndexV1, verifyApplinsIndexV1,
       type CapabilityId, type PluginCapabilityId, type CapabilityDefinition, type CapabilityRequest,
       type PluginManifest, type GrantedCapabilities, type ManifestValidationResult,
       type CapabilityHostBridge, type SandboxExecutionInput, type SandboxExecutionResult,
       type SandboxAdapter, type PluginCapabilities, type PluginFetchAllowed, type PluginEntry, type PluginEntryContext,
+      type PluginSignatureV2, type ApplinsIndexV1, type ApplinsEntry, type PublisherKeyPair,
     } from "@portaless/plugin-sdk";
 
     const id: CapabilityId = "content:read";
@@ -81,7 +124,14 @@ try {
       const fetcher: PluginFetchAllowed = ctx.fetchAllowed;
       return { ok: Boolean(caps && typeof fetcher === "function" && def && byCat && v && granted && pid && PLUGIN_CAPABILITY_IDS.length) };
     };
-    type _Check = [CapabilityHostBridge, SandboxExecutionInput, SandboxExecutionResult, SandboxAdapter];
+    type _Check = [
+      CapabilityHostBridge, SandboxExecutionInput, SandboxExecutionResult, SandboxAdapter,
+      PluginSignatureV2, ApplinsIndexV1, ApplinsEntry, PublisherKeyPair,
+      typeof PLUGIN_SIGNATURE_V2_SCHEMA, typeof APPLINS_INDEX_SCHEMA,
+      typeof buildPluginSignatureV2Canonical, typeof buildApplinsIndexCanonical, typeof computePublisherFingerprint,
+      typeof generatePublisherKeyPair, typeof signPluginV2, typeof verifyPluginSignatureV2,
+      typeof signApplinsIndexV1, typeof verifyApplinsIndexV1,
+    ];
     export { entry };
   `;
   writeFileSync(join(consumerDir, 'consumer.ts'), consumerTs, 'utf8');
