@@ -165,15 +165,20 @@ function importEd25519PrivateKey(ed25519PublicKey: string, ed25519PrivateKey: st
     throw new Error("Invalid Ed25519 private key material");
   }
 
-  const privateKey = createPrivateKey({
-    key: {
-      kty: "OKP",
-      crv: "Ed25519",
-      x: ed25519PublicKey,
-      d: ed25519PrivateKey,
-    },
-    format: "jwk",
-  });
+  let privateKey;
+  try {
+    privateKey = createPrivateKey({
+      key: {
+        kty: "OKP",
+        crv: "Ed25519",
+        x: ed25519PublicKey,
+        d: ed25519PrivateKey,
+      },
+      format: "jwk",
+    });
+  } catch {
+    throw new Error("Ed25519 private key does not match declared public key");
+  }
 
   // Verify the private key actually corresponds to the declared public key.
   const derivedJwk = createPublicKey(privateKey).export({ format: "jwk" });
