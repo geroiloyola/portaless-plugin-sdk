@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -301,6 +302,9 @@ test('Applins index v1 round-trip, TOFU pinning, tamper rejection, and HTTPS dow
     'https://[::1]/plugin.tgz',
     'https://[fe80::1]/plugin.tgz',
     'https://[fc00::1]/plugin.tgz',
+    'https://[64:ff9b::127.0.0.1]/applin.tgz',
+    'https://[64:ff9b::7f00:1]/applin.tgz',
+    'https://[64:ff9b:1::7f00:1]/applin.tgz',
     'https://user:pass@applins.example.org/plugin.tgz',
     'https://2130706433/plugin.tgz',
   ];
@@ -497,6 +501,55 @@ test('CLI end-to-end: keygen (0o600 + no secret leak), sign-plugin, sign-index, 
     const vTampered = runCliBin(['verify', '--file', tamperedFile]);
     assert.equal(vTampered.status, 1);
     assert.equal(JSON.parse(vTampered.stdout).ok, false);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('CLI security (F-1 & F-3): rejects symlink key targets, enforces 0o600 on --force, and rejects missing flag values', () => {
+  const work = mkdtempSync(join(tmpdir(), 'portaless-sdk-cli-sec-'));
+  try {
+    // F-1a: Symlink at outPath must fail closed both without and with --force, leaving target untouched
+    const targetFile = join(work, 'external-target.txt');
+    const symlinkKey = join(work, 'symlink.key.json');
+    writeFileSync(targetFile, 'DO_NOT_OVERWRITE', 'utf8');
+    symlinkSync(targetFile, symlinkKey);
+
+    const symNoForce = runCliBin(['keygen', '--out', symlinkKey]);
+    assert.equal(symNoForce.status, 1);
+    assert.match(symNoForce.stderr, /symlink/i);
+    assert.equal(readFileSync(targetFile, 'utf8'), 'DO_NOT_OVERWRITE');
+
+    const symWithForce = runCliBin(['keygen', '--out', symlinkKey, '--force']);
+    assert.equal(symWithForce.status, 1);
+    assert.match(symWithForce.stderr, /symlink/i);
+    assert.equal(readFileSync(targetFile, 'utf8'), 'DO_NOT_OVERWRITE');
+
+    // F-1b: Regular file with 0o644 overwritten with --force must result in 0o600
+    const regularKey = join(work, 'existing.key.json');
+    writeFileSync(regularKey, '{"old":true}\n', { encoding: 'utf8', mode: 0o644 });
+    chmodSync(regularKey, 0o644);
+    assert.equal(statSync(regularKey).mode & 0o777, 0o644);
+
+    const forceOk = runCliBin(['keygen', '--out', regularKey, '--force']);
+    assert.equal(forceOk.status, 0, forceOk.stderr);
+    assert.equal(statSync(regularKey).mode & 0o777, 0o600);
+
+    // F-3: Missing or empty value for value-requiring flags must fail closed with exit 1
+    const indexStub = join(work, 'stub.json');
+    writeFileSync(indexStub, '{}', 'utf8');
+
+    const missingFp = runCliBin(['verify', '--file', indexStub, '--fingerprint']);
+    assert.equal(missingFp.status, 1);
+    assert.match(missingFp.stderr, /Missing value for --fingerprint/);
+
+    const emptyFp = runCliBin(['verify', '--file', indexStub, '--fingerprint=']);
+    assert.equal(emptyFp.status, 1);
+    assert.match(emptyFp.stderr, /Missing value for --fingerprint/);
+
+    const flagAsValue = runCliBin(['verify', '--file', '--fingerprint', 'sha256:abc']);
+    assert.equal(flagAsValue.status, 1);
+    assert.match(flagAsValue.stderr, /Missing value for --file/);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

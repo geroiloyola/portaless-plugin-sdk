@@ -6,8 +6,21 @@
  * Licensed under MIT.
  */
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { randomBytes } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fchmodSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   APPLINS_HYBRID_ALG,
   APPLINS_INDEX_SCHEMA,
@@ -37,6 +50,22 @@ const DEFAULT_IO: CliIo = {
   stderr: (line) => process.stderr.write(`${line}\n`),
 };
 
+const VALUE_FLAGS = new Set([
+  "out",
+  "did",
+  "kid",
+  "dir",
+  "key",
+  "input",
+  "file",
+  "fingerprint",
+  "id",
+  "version",
+  "core-min-version",
+  "capabilities",
+  "signed-at",
+]);
+
 function parseFlags(args: string[]): { flags: Record<string, string | boolean>; positional: string[] } {
   const flags: Record<string, string | boolean> = {};
   const positional: string[] = [];
@@ -52,12 +81,21 @@ function parseFlags(args: string[]): { flags: Record<string, string | boolean>; 
       if (eqIdx !== -1) {
         const key = arg.slice(2, eqIdx);
         const val = arg.slice(eqIdx + 1);
+        if (VALUE_FLAGS.has(key) && val.length === 0) {
+          throw new Error(`Missing value for --${key}`);
+        }
         flags[key] = val;
       } else {
         const key = arg.slice(2);
         const next = args[i + 1];
-        if (key === "force") {
+        if (key === "force" || key === "help") {
           flags[key] = true;
+        } else if (VALUE_FLAGS.has(key)) {
+          if (next === undefined || next.startsWith("--") || next.length === 0) {
+            throw new Error(`Missing value for --${key}`);
+          }
+          flags[key] = next;
+          i += 1;
         } else if (next !== undefined && !next.startsWith("--")) {
           flags[key] = next;
           i += 1;
@@ -146,20 +184,92 @@ async function cmdKeygen(args: string[], io: CliIo): Promise<number> {
 
   const outPath = resolve(outArg);
   const force = flags.force === true;
-  if (existsSync(outPath) && !force) {
-    io.stderr(`Error: refusing to overwrite existing key file "${outArg}" without --force`);
-    return 1;
-  }
-
   const did = getStringFlag(flags, "did");
   const kid = getStringFlag(flags, "kid");
+
+  // Fail closed before generating keys if --force is set on a symlink, or if
+  // --force is not set and an entry already exists at outPath.
+  let existingStat: ReturnType<typeof lstatSync> | null = null;
+  try {
+    existingStat = lstatSync(outPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw err;
+    }
+  }
+
+  if (existingStat) {
+    if (existingStat.isSymbolicLink()) {
+      io.stderr(`Error: refusing to write key file to symlink "${outArg}"`);
+      return 1;
+    }
+    if (!force) {
+      io.stderr(`Error: refusing to overwrite existing key file "${outArg}" without --force`);
+      return 1;
+    }
+  }
 
   const keyPair = await generatePublisherKeyPair({ did, kid });
 
   mkdirSync(dirname(outPath), { recursive: true });
   const serialized = `${JSON.stringify(keyPair, null, 2)}\n`;
-  writeFileSync(outPath, serialized, { encoding: "utf8", mode: 0o600 });
-  chmodSync(outPath, 0o600);
+  const openFlags =
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
+
+  if (!force) {
+    let fd: number | undefined;
+    try {
+      fd = openSync(outPath, openFlags, 0o600);
+      writeFileSync(fd, serialized, "utf8");
+      fchmodSync(fd, 0o600);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") {
+        io.stderr(`Error: refusing to overwrite existing key file "${outArg}" without --force`);
+        return 1;
+      }
+      throw err;
+    } finally {
+      if (fd !== undefined) {
+        closeSync(fd);
+      }
+    }
+  } else {
+    const tmpPath = join(
+      dirname(outPath),
+      `.${basename(outPath)}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`
+    );
+    let fd: number | undefined;
+    try {
+      fd = openSync(tmpPath, openFlags, 0o600);
+      writeFileSync(fd, serialized, "utf8");
+      fchmodSync(fd, 0o600);
+      closeSync(fd);
+      fd = undefined;
+
+      // Re-check right before rename to narrow any race on symlink replacement.
+      try {
+        if (lstatSync(outPath).isSymbolicLink()) {
+          throw new Error(`refusing to write key file to symlink "${outArg}"`);
+        }
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+          throw err;
+        }
+      }
+
+      renameSync(tmpPath, outPath);
+    } catch (err) {
+      if (fd !== undefined) {
+        try {
+          closeSync(fd);
+        } catch {
+          // ignore close error during cleanup
+        }
+      }
+      rmSync(tmpPath, { force: true });
+      throw err;
+    }
+  }
 
   const summary = {
     ...toPublisherPublicSummary(keyPair),

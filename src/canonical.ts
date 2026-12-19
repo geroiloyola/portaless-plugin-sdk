@@ -332,6 +332,40 @@ function isPrivateOrReservedIpv4(host: string): boolean {
   return false;
 }
 
+function parseIpv6Words(host: string): number[] | null {
+  let addr = host;
+  // Normalize trailing embedded IPv4 (e.g. 64:ff9b::127.0.0.1) into two 16-bit hextets
+  const lastColon = addr.lastIndexOf(":");
+  const tail = lastColon !== -1 ? addr.slice(lastColon + 1) : "";
+  if (tail.includes(".")) {
+    const parts = tail.split(".");
+    if (parts.length !== 4) return null;
+    const octets = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number(p) : -1));
+    if (octets.some((n) => n < 0 || n > 255)) return null;
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    addr = `${addr.slice(0, lastColon)}:${hi}:${lo}`;
+  }
+
+  const halves = addr.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - (left.length + right.length);
+  if (halves.length === 1 && missing !== 0) return null;
+  if (halves.length === 2 && missing < 1) return null;
+
+  const groups = [...left, ...Array<string>(missing).fill("0"), ...right];
+  if (groups.length !== 8) return null;
+
+  const words: number[] = [];
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/i.test(g)) return null;
+    words.push(Number.parseInt(g, 16));
+  }
+  return words;
+}
+
 function isPrivateOrReservedIpv6(rawHost: string): boolean {
   const host = rawHost.replace(/^\[|\]$/g, "").toLowerCase();
   if (!host.includes(":")) return false;
@@ -342,13 +376,23 @@ function isPrivateOrReservedIpv6(rawHost: string): boolean {
   if (host.startsWith("::ffff:")) {
     return true;
   }
-  // Unique local (fc00::/7), link-local (fe80::/10), multicast (ff00::/8)
-  const firstGroup = host.split(":")[0] || "0";
-  const firstWord = Number.parseInt(firstGroup, 16);
-  if (Number.isNaN(firstWord)) return true;
-  if ((firstWord & 0xfe00) === 0xfc00) return true; // fc00::/7
-  if ((firstWord & 0xffc0) === 0xfe80) return true; // fe80::/10
-  if ((firstWord & 0xff00) === 0xff00) return true; // ff00::/8
+
+  const words = parseIpv6Words(host);
+  if (!words) return true; // fail closed on malformed IPv6
+
+  const firstWord = words[0];
+  if (words.every((w) => w === 0)) return true; // ::/128
+  if (words.slice(0, 7).every((w) => w === 0) && words[7] === 1) return true; // ::1/128
+  if ((firstWord & 0xfe00) === 0xfc00) return true; // fc00::/7 (unique local)
+  if ((firstWord & 0xffc0) === 0xfe80) return true; // fe80::/10 (link-local)
+  if ((firstWord & 0xff00) === 0xff00) return true; // ff00::/8 (multicast)
+
+  // NAT64 prefixes translating to IPv4: 64:ff9b::/96 and 64:ff9b:1::/48
+  if (words[0] === 0x0064 && words[1] === 0xff9b) {
+    if (words[2] === 0 && words[3] === 0 && words[4] === 0 && words[5] === 0) return true;
+    if (words[2] === 0x0001) return true;
+  }
+
   return false;
 }
 

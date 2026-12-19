@@ -66,6 +66,8 @@ npx portaless-applins keygen --out ~/.config/portaless/publisher.key.json
 
 The CLI saves the key file with `0o600` permissions, refuses to overwrite an existing file without `--force`, and prints **only** public metadata (`did`, `kid`, `ed25519PublicKey`, `mlDsa65PublicKey`, and TOFU `fingerprint`) to stdout. Never commit your private key file.
 
+> **DID compatibility note:** `portaless` Core verifies `did:key:z...` (the default produced by `keygen`) out of the box; `did:apw:...` publishers require a custom `verifyEd25519` callback / resolver in the verifier.
+
 #### 2. Sign your plugin package (`portaless-plugin-signature/v2`)
 
 ```sh
