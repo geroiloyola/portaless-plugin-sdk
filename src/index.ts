@@ -426,3 +426,62 @@ export interface PluginEntryContext {
  * the normative, importable declaration of that contract.
  */
 export type PluginEntry = (payload: unknown, ctx: PluginEntryContext) => unknown | Promise<unknown>;
+
+// ---------------------------------------------------------------------------
+// v0.2.0: Hybrid Ed25519 + ML-DSA-65 signing & Applins catalog helpers
+// ---------------------------------------------------------------------------
+
+export {
+  APPLINS_HYBRID_ALG,
+  APPLINS_INDEX_DOMAIN,
+  APPLINS_INDEX_SCHEMA,
+  PLUGIN_SIGNATURE_V2_DOMAIN,
+  PLUGIN_SIGNATURE_V2_SCHEMA,
+  base58Decode,
+  base58Encode,
+  buildApplinsIndexCanonical,
+  buildPluginSignatureV2Canonical,
+  canonicalJson,
+  computePublisherFingerprint,
+  decodeBase64Url,
+  didKeyToRawEd25519,
+  encodeBase64Url,
+  isValidHttpsDownloadUrl,
+  isValidKid,
+  isValidPublisherDid,
+  isValidSha256Hex,
+  rawEd25519ToDidKey,
+  toHex,
+  type ApplinsCatalogEntry,
+  type ApplinsEntry,
+  type ApplinsIndexV1,
+  type PluginSignatureV2,
+  type PluginSignatureV2Envelope,
+  type PluginSignatureV2FileEntry,
+  type PluginSignatureV2PluginMeta,
+  type UnsignedApplinsIndexV1,
+  type UnsignedPluginSignatureV2,
+} from "./canonical.js";
+
+export {
+  PUBLISHER_KEYPAIR_SCHEMA,
+  generatePublisherKeyPair,
+  hashPluginFiles,
+  signApplinsIndexV1,
+  signPluginV2,
+  toPublisherPublicSummary,
+  verifyApplinsIndexV1,
+  verifyPluginSignatureV2,
+  type GeneratePublisherKeyPairOptions,
+  type HashPluginFilesOptions,
+  type PublisherKeyPair,
+  type PublisherPublicSummary,
+  type SignApplinsIndexV1Input,
+  type SignPluginV2Input,
+  type VerifyApplinsEntryResult,
+  type VerifyApplinsIndexV1Options,
+  type VerifyApplinsIndexV1Result,
+  type VerifyPluginV2Options,
+  type VerifyPluginV2Result,
+} from "./signing.js";
+
