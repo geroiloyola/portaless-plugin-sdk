@@ -1,12 +1,14 @@
 # `@portaless/plugin-sdk`
 
+[![Plugin SDK CI](https://github.com/geroiloyola/portaless-plugin-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/geroiloyola/portaless-plugin-sdk/actions/workflows/ci.yml)
+
 MIT-licensed public surface for **third-party Portaless plugin (Applins) authors**. Import
 it into a closed-source or open-source plugin without pulling in any AGPL-3.0 code.
 
 ## Install via GitHub Release Tarball (No Registry Token Required)
 
 ```sh
-npm install https://github.com/geroiloyola/portaless-plugin-sdk/releases/download/v0.2.0/portaless-plugin-sdk-0.2.0.tgz
+npm install https://github.com/geroiloyola/portaless-plugin-sdk/releases/download/v0.2.1/portaless-plugin-sdk-0.2.1.tgz
 ```
 
 ## Plugin Authoring Contract
@@ -162,6 +164,31 @@ const envelope = await signPluginV2(
 const check = await verifyPluginSignatureV2(envelope);
 ```
 
+### Isomorphic Verification (`@portaless/plugin-sdk/isomorphic`)
+
+Starting in **`v0.2.1`**, `@portaless/plugin-sdk/isomorphic` provides a zero-`node:fs` / zero-`node:path` / zero-`node:crypto` / zero-`node:os` entrypoint built on Web Crypto (`crypto.subtle`) and pure JS (`@noble/post-quantum`) for Cloudflare Workers, browsers, Deno, and Node.js:
+
+```ts
+import {
+  verifyPluginSignatureV2,
+  verifyApplinsIndexV1,
+  computePublisherFingerprint,
+  buildPluginSignatureV2Canonical,
+  buildApplinsIndexCanonical,
+  isValidHttpsDownloadUrl,
+  PLUGIN_SIGNATURE_V2_SCHEMA,
+  APPLINS_INDEX_SCHEMA,
+  APPLINS_HYBRID_ALG,
+} from "@portaless/plugin-sdk/isomorphic";
+
+const pluginRes = await verifyPluginSignatureV2(envelope);
+const indexRes = await verifyApplinsIndexV1(index, {
+  expectedFingerprint: "sha256:...",
+});
+```
+
+Both verifiers enforce fail-closed anti-downgrade (`alg === "ed25519+ml-dsa-65"`), byte-for-byte `did:key` ↔ `ed25519PublicKey` binding (`key_did_mismatch`), and optional custom `verifyEd25519` / `verifyMlDsa65` injection hooks.
+
 ---
 
 ## What this repo is
@@ -169,7 +196,7 @@ const check = await verifyPluginSignatureV2(envelope);
 - **The capability catalog** (`capabilityRegistry`) and the IDs a manifest may request (`PLUGIN_CAPABILITY_IDS`).
 - **Manifest validation** (`validateManifest`, `isEngineCompatible`) — same rules the Portaless core enforces.
 - **The typed sandbox contract:** `PluginManifest`, `CapabilityRequest`, `GrantedCapabilities`, `CapabilityHostBridge`, `SandboxExecutionInput`, `SandboxExecutionResult`, `SandboxAdapter`, and the runtime globals (`PluginEntry`, `PluginCapabilities`, `PluginFetchAllowed`).
-- **Hybrid PQC signing & Applins Store tooling:** `portaless-plugin-signature/v2`, `portaless-applins-index/v1`, pure canonicalizers, and the `portaless-applins` CLI.
+- **Hybrid PQC signing & Applins Store tooling:** `portaless-plugin-signature/v2`, `portaless-applins-index/v1`, pure canonicalizers, isomorphic Web Crypto verifiers (`./isomorphic`), and the `portaless-applins` CLI.
 
 ## What this repo is not
 
@@ -182,6 +209,7 @@ const check = await verifyPluginSignatureV2(envelope);
 
 - `[x]` Standalone MIT package `@portaless/plugin-sdk` `v0.1.0` compiled to `dist/` (`ESM .js` + `.d.ts`) with automated release tarballs.
 - `[x]` `v0.2.0`: Hybrid `Ed25519 + ML-DSA-65` signing (`portaless-plugin-signature/v2`), signed Applins catalog (`portaless-applins-index/v1`), and `portaless-applins` CLI.
+- `[x]` `v0.2.1`: Pure MIT `LICENSE`, zero-Node-builtin `./isomorphic` export, automated SPDX license check (`verify:license`), and release Gates (a)/(c).
 - `[ ]` Stabilize the capability surface toward `v1.0.0` as Portaless core wires the remaining five `501 NOT_CONFIGURED` plugin capabilities (`media:*`, `commerce:*`, `site:admin`).
 
 ---
@@ -207,6 +235,11 @@ npm run smoke:tarball
 | [`geroiloyola/portaless-templates`](https://github.com/geroiloyola/portaless-templates) | Official fictional demo profile, templates, SVGs & live demo (`@portaless/templates`) | **CC0-1.0** |
 | [`geroiloyola/portaless`](https://github.com/geroiloyola/portaless) | Sovereign reference CMS node (`starter` default) | **AGPL-3.0-or-later** |
 
-## License
+## License & Ecosystem Boundary
 
-MIT — see [`LICENSE`](./LICENSE). Portaless core is `AGPL-3.0-or-later`; see [licensing-boundaries.md](https://github.com/geroiloyola/portaless/blob/main/docs/architecture/licensing-boundaries.md).
+This package is licensed under the **MIT License** — see [`LICENSE`](./LICENSE).
+
+Note: this license applies to `@portaless/plugin-sdk` (`geroiloyola/portaless-plugin-sdk`),
+the public Plugin SDK surface for third-party Portaless plugin authors. The Portaless
+host repository (`geroiloyola/portaless`) is separately licensed under `AGPL-3.0-or-later`;
+see [licensing-boundaries.md](https://github.com/geroiloyola/portaless/blob/main/docs/architecture/licensing-boundaries.md).
