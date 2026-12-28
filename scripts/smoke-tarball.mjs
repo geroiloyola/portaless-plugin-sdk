@@ -88,7 +88,15 @@ try {
     if (idx.schema !== APPLINS_INDEX_SCHEMA) throw new Error('unexpected index schema');
     const vIdx = await verifyApplinsIndexV1(idx, keys.fingerprint);
     if (!vIdx.ok) throw new Error('index verify failed: ' + vIdx.reason);
-    console.log('[smoke:tarball] runtime surface OK:', total, 'capabilities,', PLUGIN_CAPABILITY_IDS.length, 'requestable, hybrid v2 + index v1 verified');
+
+    // 1a. Verify ./isomorphic entrypoint runtime & zero node builtins
+    const iso = await import('@portaless/plugin-sdk/isomorphic');
+    const isoSig = await iso.verifyPluginSignatureV2(sig, { expectedFingerprint: keys.fingerprint });
+    if (!isoSig.ok) throw new Error('isomorphic v2 verify failed: ' + isoSig.reason);
+    const isoIdx = await iso.verifyApplinsIndexV1(idx, keys.fingerprint);
+    if (!isoIdx.ok) throw new Error('isomorphic index verify failed: ' + isoIdx.reason);
+
+    console.log('[smoke:tarball] runtime surface OK:', total, 'capabilities,', PLUGIN_CAPABILITY_IDS.length, 'requestable, hybrid v2 + index v1 + ./isomorphic verified');
   `;
   writeFileSync(join(consumerDir, 'runtime.mjs'), runtimeScript, 'utf8');
   execFileSync(process.execPath, [join(consumerDir, 'runtime.mjs')], { cwd: consumerDir, stdio: 'inherit' });
@@ -97,7 +105,7 @@ try {
   const cliBin = join(consumerDir, 'node_modules/.bin/portaless-applins');
   execFileSync(cliBin, ['--help'], { cwd: consumerDir, stdio: 'pipe' });
 
-  // 2. Type-check a consumer using every exported type
+  // 2. Type-check a consumer using every exported type (including ./isomorphic)
   const consumerTs = `
     import {
       capabilityRegistry, listCapabilitiesByCategory, validateManifest, PLUGIN_CAPABILITY_IDS,
@@ -110,6 +118,13 @@ try {
       type SandboxAdapter, type PluginCapabilities, type PluginFetchAllowed, type PluginEntry, type PluginEntryContext,
       type PluginSignatureV2, type ApplinsIndexV1, type ApplinsEntry, type PublisherKeyPair,
     } from "@portaless/plugin-sdk";
+    import {
+      verifyPluginSignatureV2 as verifyPluginSignatureV2Iso,
+      verifyApplinsIndexV1 as verifyApplinsIndexV1Iso,
+      APPLINS_HYBRID_ALG,
+      type VerifyPluginV2IsomorphicOptions,
+      type VerifyApplinsIndexV1IsomorphicOptions,
+    } from "@portaless/plugin-sdk/isomorphic";
 
     const id: CapabilityId = "content:read";
     const pid: PluginCapabilityId = "site:admin";
@@ -127,10 +142,12 @@ try {
     type _Check = [
       CapabilityHostBridge, SandboxExecutionInput, SandboxExecutionResult, SandboxAdapter,
       PluginSignatureV2, ApplinsIndexV1, ApplinsEntry, PublisherKeyPair,
-      typeof PLUGIN_SIGNATURE_V2_SCHEMA, typeof APPLINS_INDEX_SCHEMA,
+      VerifyPluginV2IsomorphicOptions, VerifyApplinsIndexV1IsomorphicOptions,
+      typeof PLUGIN_SIGNATURE_V2_SCHEMA, typeof APPLINS_INDEX_SCHEMA, typeof APPLINS_HYBRID_ALG,
       typeof buildPluginSignatureV2Canonical, typeof buildApplinsIndexCanonical, typeof computePublisherFingerprint,
       typeof generatePublisherKeyPair, typeof signPluginV2, typeof verifyPluginSignatureV2,
       typeof signApplinsIndexV1, typeof verifyApplinsIndexV1,
+      typeof verifyPluginSignatureV2Iso, typeof verifyApplinsIndexV1Iso,
     ];
     export { entry };
   `;
