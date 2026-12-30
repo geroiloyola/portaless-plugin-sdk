@@ -485,3 +485,7 @@ export {
   type VerifyPluginV2Result,
 } from "./signing.js";
 
+// v0.3.0: zero-deps declarative UI contract (`portaless-ui/v1`). Pure module:
+// no external imports, no `node:*` built-ins — safe for core and third parties.
+export * from "./ui.js";
+
