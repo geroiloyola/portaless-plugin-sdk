@@ -35,6 +35,14 @@ try {
     throw new Error('Tarball package/LICENSE does not contain MIT License');
   }
 
+  // Verify the ./ui entrypoint files are inside the tarball
+  const tarListing = execFileSync('tar', ['-tf', tarballPath], { encoding: 'utf8' });
+  for (const required of ['package/dist/ui.js', 'package/dist/ui.d.ts']) {
+    if (!tarListing.split(/\r?\n/).includes(required)) {
+      throw new Error(`Tarball is missing ${required}`);
+    }
+  }
+
   writeFileSync(
     join(consumerDir, 'package.json'),
     JSON.stringify({ name: 'plugin-sdk-consumer-probe', private: true, type: 'module', version: '0.0.0' }, null, 2) + '\n',
@@ -96,7 +104,33 @@ try {
     const isoIdx = await iso.verifyApplinsIndexV1(idx, keys.fingerprint);
     if (!isoIdx.ok) throw new Error('isomorphic index verify failed: ' + isoIdx.reason);
 
-    console.log('[smoke:tarball] runtime surface OK:', total, 'capabilities,', PLUGIN_CAPABILITY_IDS.length, 'requestable, hybrid v2 + index v1 + ./isomorphic verified');
+    // 1b. Verify ./ui entrypoint: portaless-ui/v1 surface validation, fail-closed
+    const ui = await import('@portaless/plugin-sdk/ui');
+    if (ui.PORTALESS_UI_SCHEMA !== 'portaless-ui/v1') throw new Error('unexpected ui schema');
+    const uiSurface = {
+      schema: 'portaless-ui/v1',
+      surface: 'admin',
+      pluginId: 'smoke-plugin',
+      blocks: [
+        { type: 'heading', level: 2, text: { en: 'Smoke', es: 'Humo' } },
+        { type: 'badge', label: 'ok', tone: 'trust' },
+      ],
+    };
+    const uiOk = ui.validateUiSurface(uiSurface);
+    if (!uiOk.valid) throw new Error('ui surface rejected: ' + JSON.stringify(uiOk.errors));
+    const uiBad = ui.validateUiSurface({ ...uiSurface, schema: 'evil/v9' });
+    if (uiBad.valid) throw new Error('ui invalid schema accepted');
+    const uiEvil = ui.validateUiSurface({
+      ...uiSurface,
+      blocks: [{ type: 'actions', items: [{ label: 'x', href: 'javascript:alert(1)' }] }],
+    });
+    if (uiEvil.valid) throw new Error('ui javascript: href accepted');
+    if (ui.resolveUiText({ es: 'Hola', en: 'Hello' }, 'pt') !== 'Hello') throw new Error('ui resolveUiText fallback failed');
+    // ./ui must also be reachable from the root export (v0.3.0 re-export)
+    const rootUi = await import('@portaless/plugin-sdk');
+    if (typeof rootUi.validateUiSurface !== 'function') throw new Error('root re-export of ./ui missing');
+
+    console.log('[smoke:tarball] runtime surface OK:', total, 'capabilities,', PLUGIN_CAPABILITY_IDS.length, 'requestable, hybrid v2 + index v1 + ./isomorphic + ./ui verified');
   `;
   writeFileSync(join(consumerDir, 'runtime.mjs'), runtimeScript, 'utf8');
   execFileSync(process.execPath, [join(consumerDir, 'runtime.mjs')], { cwd: consumerDir, stdio: 'inherit' });
@@ -125,6 +159,26 @@ try {
       type VerifyPluginV2IsomorphicOptions,
       type VerifyApplinsIndexV1IsomorphicOptions,
     } from "@portaless/plugin-sdk/isomorphic";
+    import {
+      PORTALESS_UI_SCHEMA,
+      UI_LIMITS,
+      validateUiSurface,
+      validateUiBlocks,
+      isSafeUiHref,
+      isSafeUiIdentifier,
+      resolveUiText,
+      type UiSurface,
+      type UiBlock,
+      type UiLocalizedText,
+      type UiActionItem,
+      type UiFieldSchema,
+      type UiValidationResult,
+      type UiLocale,
+      type UiTone,
+      type UiTier,
+      type UiSurfaceKind,
+      type UiSlotId,
+    } from "@portaless/plugin-sdk/ui";
 
     const id: CapabilityId = "content:read";
     const pid: PluginCapabilityId = "site:admin";
@@ -148,8 +202,22 @@ try {
       typeof generatePublisherKeyPair, typeof signPluginV2, typeof verifyPluginSignatureV2,
       typeof signApplinsIndexV1, typeof verifyApplinsIndexV1,
       typeof verifyPluginSignatureV2Iso, typeof verifyApplinsIndexV1Iso,
+      UiSurface, UiBlock, UiLocalizedText, UiActionItem, UiFieldSchema, UiValidationResult,
+      UiLocale, UiTone, UiTier, UiSurfaceKind, UiSlotId,
+      typeof PORTALESS_UI_SCHEMA, typeof UI_LIMITS, typeof validateUiSurface,
+      typeof validateUiBlocks, typeof isSafeUiHref, typeof isSafeUiIdentifier, typeof resolveUiText,
     ];
-    export { entry };
+
+    const uiSurface: UiSurface = {
+      schema: PORTALESS_UI_SCHEMA,
+      surface: "slot",
+      slot: "post.meta",
+      pluginId: "smoke-plugin",
+      blocks: [{ type: "badge", label: { en: "New", es: "Nuevo" }, tone: "trust" }],
+    };
+    const uiResult: UiValidationResult = validateUiSurface(uiSurface);
+    const uiText: string = resolveUiText({ en: "Hello", es: "Hola" }, "pt");
+    export { entry, uiSurface, uiResult, uiText };
   `;
   writeFileSync(join(consumerDir, 'consumer.ts'), consumerTs, 'utf8');
   writeFileSync(

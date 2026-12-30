@@ -8,7 +8,7 @@ it into a closed-source or open-source plugin without pulling in any AGPL-3.0 co
 ## Install via GitHub Release Tarball (No Registry Token Required)
 
 ```sh
-npm install https://github.com/geroiloyola/portaless-plugin-sdk/releases/download/v0.2.1/portaless-plugin-sdk-0.2.1.tgz
+npm install https://github.com/geroiloyola/portaless-plugin-sdk/releases/download/v0.3.0/portaless-plugin-sdk-0.3.0.tgz
 ```
 
 ## Plugin Authoring Contract
@@ -189,6 +189,40 @@ const indexRes = await verifyApplinsIndexV1(index, {
 
 Both verifiers enforce fail-closed anti-downgrade (`alg === "ed25519+ml-dsa-65"`), byte-for-byte `did:key` ↔ `ed25519PublicKey` binding (`key_did_mismatch`), and optional custom `verifyEd25519` / `verifyMlDsa65` injection hooks.
 
+### Declarative UI Contract (`@portaless/plugin-sdk/ui`, `portaless-ui/v1`)
+
+Starting in **`v0.3.0`**, `@portaless/plugin-sdk/ui` defines the **`portaless-ui/v1`** declarative UI contract: a zero-dependency, zero-`node:*` pure module (no `@noble/post-quantum`) so both third-party Applins (MIT/proprietary) and `portaless` Core can validate and render declarative interfaces without dragging in PQC crypto.
+
+A plugin declares its admin panels and public slots as plain JSON — 10 block types (`heading`, `callout`, `metrics`, `badge`, `keyValue`, `table`, `disclosure`, `form`, `actions`, `empty`), 4 locales (`en`, `es`, `zh`, `pt`), and tones/tiers — and the host validates everything **fail-closed** before rendering:
+
+```ts
+import {
+  validateUiSurface,
+  resolveUiText,
+  PORTALESS_UI_SCHEMA,
+  type UiSurface,
+} from "@portaless/plugin-sdk/ui";
+
+const surface: UiSurface = {
+  schema: PORTALESS_UI_SCHEMA, // "portaless-ui/v1"
+  surface: "slot",
+  slot: "post.meta",
+  pluginId: "portaless-reading-badge",
+  blocks: [
+    {
+      type: "badge",
+      label: { en: "5 min read", es: "5 min de lectura", zh: "阅读需时5分钟", pt: "5 min de leitura" },
+      tone: "neutral",
+    },
+  ],
+};
+
+const { valid, errors } = validateUiSurface(surface); // strict whitelists, safe URLs, limits
+resolveUiText({ en: "Hello", es: "Hola" }, "pt"); // → "Hello" (locale → en → es → first available)
+```
+
+Fail-closed guarantees: strict property whitelists (unknown keys rejected), prototype-pollution key rejection (`__proto__`/`constructor`/`prototype`), `https://`-only or single-`/` relative `href`/`action` URLs (no credentials, no `javascript:`/`data:`/`http:`), kebab-case identifiers, array/depth/length limits (`UI_LIMITS`), and slot rules (`post.meta` forbids `table`/`form`; slot surfaces are `href`-only — admin `actionId`s never leak into public slots).
+
 ---
 
 ## What this repo is
@@ -197,6 +231,7 @@ Both verifiers enforce fail-closed anti-downgrade (`alg === "ed25519+ml-dsa-65"`
 - **Manifest validation** (`validateManifest`, `isEngineCompatible`) — same rules the Portaless core enforces.
 - **The typed sandbox contract:** `PluginManifest`, `CapabilityRequest`, `GrantedCapabilities`, `CapabilityHostBridge`, `SandboxExecutionInput`, `SandboxExecutionResult`, `SandboxAdapter`, and the runtime globals (`PluginEntry`, `PluginCapabilities`, `PluginFetchAllowed`).
 - **Hybrid PQC signing & Applins Store tooling:** `portaless-plugin-signature/v2`, `portaless-applins-index/v1`, pure canonicalizers, isomorphic Web Crypto verifiers (`./isomorphic`), and the `portaless-applins` CLI.
+- **Declarative UI contract (`./ui`):** `portaless-ui/v1` surfaces, the 10 MVP block types, and fail-closed validators (`validateUiSurface`, `validateUiBlocks`, `isSafeUiHref`, `isSafeUiIdentifier`, `resolveUiText`) — zero dependencies, zero `node:*`.
 
 ## What this repo is not
 
@@ -210,6 +245,7 @@ Both verifiers enforce fail-closed anti-downgrade (`alg === "ed25519+ml-dsa-65"`
 - `[x]` Standalone MIT package `@portaless/plugin-sdk` `v0.1.0` compiled to `dist/` (`ESM .js` + `.d.ts`) with automated release tarballs.
 - `[x]` `v0.2.0`: Hybrid `Ed25519 + ML-DSA-65` signing (`portaless-plugin-signature/v2`), signed Applins catalog (`portaless-applins-index/v1`), and `portaless-applins` CLI.
 - `[x]` `v0.2.1`: Pure MIT `LICENSE`, zero-Node-builtin `./isomorphic` export, automated SPDX license check (`verify:license`), and release Gates (a)/(c).
+- `[x]` `v0.3.0`: Zero-deps `portaless-ui/v1` declarative UI contract (`./ui` entrypoint) with fail-closed validators for third-party Applins and Portaless Core.
 - `[ ]` Stabilize the capability surface toward `v1.0.0` as Portaless core wires the remaining five `501 NOT_CONFIGURED` plugin capabilities (`media:*`, `commerce:*`, `site:admin`).
 
 ---
