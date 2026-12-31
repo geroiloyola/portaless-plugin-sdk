@@ -61,6 +61,8 @@ export const UI_LIMITS = {
   maxFormFields: 20,
   maxSelectOptions: 50,
   maxActions: 4,
+  maxActionParamKeys: 32,
+  maxActionParamKeyLength: 64,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -471,15 +473,38 @@ function checkActionParams(value: unknown, path: string, ctx: UiValidationContex
     ctx.errors.push(`${path}: expected an object.`);
     return;
   }
-  for (const key of Object.keys(value)) {
+  const keys = Object.keys(value);
+  // F-19: fail-closed on key count before iterating (bounds ~1 MB payloads).
+  if (keys.length > UI_LIMITS.maxActionParamKeys) {
+    ctx.errors.push(
+      `${path}: exceeds max param keys ${UI_LIMITS.maxActionParamKeys} (got ${keys.length}).`,
+    );
+    return;
+  }
+  for (const key of keys) {
     if (PROTO_POLLUTION_KEYS.has(key)) {
       ctx.errors.push(`${path}: forbidden prototype-pollution key "${key}".`);
+      continue;
+    }
+    // F-19: keys must be safe identifiers or bounded to maxActionParamKeyLength.
+    // (UI_IDENTIFIER_RE directly: isSafeUiIdentifier is a type guard and would
+    // narrow the already-string key to `never` in the negated branch.)
+    if (!UI_IDENTIFIER_RE.test(key) && key.length > UI_LIMITS.maxActionParamKeyLength) {
+      const preview = key.length > 32 ? `${key.slice(0, 32)}…` : key;
+      ctx.errors.push(
+        `${path}: key ${JSON.stringify(preview)} must be a safe identifier or at most ${UI_LIMITS.maxActionParamKeyLength} characters.`,
+      );
       continue;
     }
     const v = value[key];
     if (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean") {
       ctx.errors.push(`${path}.${key}: expected string | number | boolean.`);
     } else if (typeof v === "string") {
+      // F-19: bound string values to maxStringLength (NUL check included).
+      if (v.length > UI_LIMITS.maxStringLength) {
+        ctx.errors.push(`${path}.${key}: exceeds max length ${UI_LIMITS.maxStringLength}.`);
+        continue;
+      }
       checkNoNullBytes(v, `${path}.${key}`, ctx);
     } else if (typeof v === "number" && !Number.isFinite(v)) {
       ctx.errors.push(`${path}.${key}: number must be finite.`);
