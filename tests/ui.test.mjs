@@ -72,6 +72,8 @@ test("constants match the portaless-ui/v1 contract", () => {
     maxFormFields: 20,
     maxSelectOptions: 50,
     maxActions: 4,
+    maxActionParamKeys: 32,
+    maxActionParamKeyLength: 64,
   });
 });
 
@@ -642,6 +644,90 @@ test("fail-closed: UiActionItem with both or neither of actionId/href", () => {
     }],
   });
   assert.equal(formNeither.valid, false);
+});
+
+test("fail-closed F-19: action params enforce key count, key length and string length bounds", () => {
+  const surfaceWithParams = (params) => ({
+    schema: "portaless-ui/v1",
+    surface: "admin",
+    blocks: [{ type: "actions", items: [{ label: "Run", actionId: "run", params }] }],
+  });
+
+  // Valid: exactly maxActionParamKeys keys, mixed types, string at maxStringLength.
+  const atLimit = {};
+  for (let i = 0; i < UI_LIMITS.maxActionParamKeys - 4; i++) atLimit[`k${i}`] = "v";
+  atLimit.note = "x".repeat(UI_LIMITS.maxStringLength);
+  atLimit.count = 42;
+  atLimit.ratio = 0.5;
+  atLimit.flag = true;
+  assert.equal(Object.keys(atLimit).length, UI_LIMITS.maxActionParamKeys);
+  const valid = validateUiSurface(surfaceWithParams(atLimit));
+  assert.deepEqual(valid, { valid: true, errors: [] });
+
+  // Valid: non-identifier keys are tolerated up to maxActionParamKeyLength (compat valve).
+  const compatKey = "K".repeat(UI_LIMITS.maxActionParamKeyLength);
+  const compat = validateUiSurface(surfaceWithParams({ [compatKey]: "v", slug: "pro" }));
+  assert.deepEqual(compat, { valid: true, errors: [] });
+
+  // Invalid: one key over the count limit (33 > 32).
+  const overByOne = { ...atLimit, extra: "v" };
+  const tooMany = validateUiSurface(surfaceWithParams(overByOne));
+  assert.equal(tooMany.valid, false);
+  assert.ok(tooMany.errors.some((e) => e.includes(`max param keys ${UI_LIMITS.maxActionParamKeys}`)));
+
+  // Invalid: 50 keys.
+  const fifty = {};
+  for (let i = 0; i < 50; i++) fifty[`k${i}`] = "v";
+  const fiftyResult = validateUiSurface(surfaceWithParams(fifty));
+  assert.equal(fiftyResult.valid, false);
+  assert.ok(fiftyResult.errors.some((e) => e.includes("max param keys")));
+
+  // Invalid: 5000 keys (~1 MB payload attempt) — fail-closed with a single
+  // bounded error, no per-key error flooding.
+  const fiveThousand = {};
+  for (let i = 0; i < 5000; i++) fiveThousand[`k${i}`] = "x".repeat(200);
+  const hugeResult = validateUiSurface(surfaceWithParams(fiveThousand));
+  assert.equal(hugeResult.valid, false);
+  assert.equal(hugeResult.errors.length, 1);
+  assert.ok(hugeResult.errors[0].includes("max param keys"));
+
+  // Invalid: string value over maxStringLength (1001 > 1000), incl. ~1 MB string.
+  const longString = validateUiSurface(
+    surfaceWithParams({ note: "x".repeat(UI_LIMITS.maxStringLength + 1) }),
+  );
+  assert.equal(longString.valid, false);
+  assert.ok(longString.errors.some((e) => e.includes(`exceeds max length ${UI_LIMITS.maxStringLength}`)));
+
+  const megabyteString = validateUiSurface(surfaceWithParams({ blob: "y".repeat(1024 * 1024) }));
+  assert.equal(megabyteString.valid, false);
+  assert.ok(megabyteString.errors.some((e) => e.includes("exceeds max length")));
+
+  // Invalid: non-identifier key over maxActionParamKeyLength (65 > 64).
+  const longKey = "K".repeat(UI_LIMITS.maxActionParamKeyLength + 1);
+  const longKeyResult = validateUiSurface(surfaceWithParams({ [longKey]: "v" }));
+  assert.equal(longKeyResult.valid, false);
+  assert.ok(longKeyResult.errors.some((e) => e.includes("safe identifier")));
+  // The error message itself stays bounded even for very long keys.
+  const veryLongKey = "Z".repeat(100000);
+  const veryLongKeyResult = validateUiSurface(surfaceWithParams({ [veryLongKey]: "v" }));
+  assert.equal(veryLongKeyResult.valid, false);
+  assert.ok(veryLongKeyResult.errors.every((e) => e.length < 256));
+
+  // Invalid: same bounds apply to table rowActions params.
+  const rowActionsTooMany = validateUiSurface({
+    schema: "portaless-ui/v1",
+    surface: "admin",
+    blocks: [
+      {
+        type: "table",
+        columns: [{ key: "slug", label: "Slug" }],
+        rows: [{ slug: "a" }],
+        rowActions: [{ label: "Inspect", actionId: "inspect", params: fifty }],
+      },
+    ],
+  });
+  assert.equal(rowActionsTooMany.valid, false);
+  assert.ok(rowActionsTooMany.errors.some((e) => e.includes("max param keys")));
 });
 
 test("fail-closed: select without options, duplicate names/keys, bad heading level, bad tone, empty locale map", () => {
