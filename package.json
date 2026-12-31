@@ -1,6 +1,6 @@
 {
   "name": "@portaless/plugin-sdk",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "MIT-licensed public surface for third-party Portaless plugin (Applins) authors: capability catalog, manifest validation, typed sandbox contract, hybrid Ed25519 + ML-DSA-65 v2 signing, Applins index v1 builder, and portaless-applins CLI. Self-contained — no AGPL code is imported.",
   "license": "MIT",
   "author": "Gerardo Loyola",

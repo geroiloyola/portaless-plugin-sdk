@@ -66,8 +66,8 @@ try {
       verifyApplinsIndexV1,
     } from '@portaless/plugin-sdk';
     const total = Object.keys(capabilityRegistry).length;
-    if (total !== 16) throw new Error('Expected 16 capabilities, got ' + total);
-    if (PLUGIN_CAPABILITY_IDS.length !== 12) throw new Error('Expected 12 plugin ids, got ' + PLUGIN_CAPABILITY_IDS.length);
+    if (total !== 17) throw new Error('Expected 17 capabilities, got ' + total);
+    if (PLUGIN_CAPABILITY_IDS.length !== 13) throw new Error('Expected 13 plugin ids, got ' + PLUGIN_CAPABILITY_IDS.length);
     if (typeof listCapabilitiesByCategory() !== 'object') throw new Error('listCapabilitiesByCategory failed');
     const ok = validateManifest({ name: 'x', version: '1', entry: 'i.js', requestedCapabilities: [{ id: 'content:read', reason: 'reads content' }], runtime: 'javascript' });
     if (!ok.valid) throw new Error('valid manifest rejected: ' + JSON.stringify(ok.errors));

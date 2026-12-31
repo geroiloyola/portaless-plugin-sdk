@@ -7,9 +7,11 @@ import {
   PLUGIN_CAPABILITY_IDS,
 } from '../dist/index.js';
 
-test('capabilityRegistry exposes 16 capabilities and 12 requestable plugin capability IDs', () => {
-  assert.equal(Object.keys(capabilityRegistry).length, 16);
-  assert.equal(PLUGIN_CAPABILITY_IDS.length, 12);
+test('capabilityRegistry exposes 17 capabilities and 13 requestable plugin capability IDs', () => {
+  assert.equal(Object.keys(capabilityRegistry).length, 17);
+  assert.equal(PLUGIN_CAPABILITY_IDS.length, 13);
+  assert.ok(PLUGIN_CAPABILITY_IDS.includes('site:identity:read'));
+  assert.equal(capabilityRegistry['site:identity:read'].risk, 'bajo');
   const byCategory = listCapabilitiesByCategory();
   assert.equal(typeof byCategory, 'object');
   assert.ok(Object.keys(byCategory).length > 0);
