@@ -47,6 +47,7 @@ export type CapabilityId =
   | "storage:read"
   | "storage:write"
   | "agent:identify"
+  | "site:identity:read"
   | "site:admin"
   | "billing:pay-per-crawl"
   | "trust:read-governance-bypass"
@@ -73,6 +74,7 @@ export const PLUGIN_CAPABILITY_IDS: readonly PluginCapabilityId[] = [
   "storage:read",
   "storage:write",
   "agent:identify",
+  "site:identity:read",
   "site:admin",
 ];
 
@@ -169,6 +171,12 @@ export const capabilityRegistry: Record<CapabilityId, CapabilityDefinition> = {
     id: "agent:identify", category: "Agentes IA",
     label: "Leer identidad de agentes verificados",
     description: "Permite consultar el ledger del Trust Layer (qué agentes de IA visitaron el sitio).",
+    risk: "bajo",
+  },
+  "site:identity:read": {
+    id: "site:identity:read", category: "Administración",
+    label: "Leer identidad pública del sitio",
+    description: "Permite consultar el DID público del sitio y el estado de verificación DNS APW (solo lectura, sin llaves privadas).",
     risk: "bajo",
   },
   "site:admin": {
@@ -347,6 +355,16 @@ export function validateManifest(manifest: PluginManifest): ManifestValidationRe
 // Runtime contract
 // ---------------------------------------------------------------------------
 
+export interface SiteIdentitySnapshot {
+  domain: string | null;
+  did: string | null;
+  didDocumentUrl: string | null;
+  didDocumentPresent: boolean;
+  txtVerified: boolean;
+  revoked: boolean;
+  checkedAt: string | null;
+}
+
 /**
  * The handlers the host injects for the non-network capabilities. Every method
  * is optional: if a granted capability has no backend connected, the bridge
@@ -361,6 +379,7 @@ export interface CapabilityHostBridge {
   storageRead?(pluginName: string, payload: { key: string }): Promise<unknown>;
   storageWrite?(pluginName: string, payload: { key: string; value: unknown }): Promise<unknown>;
   agentIdentify?(payload: Record<string, unknown>): Promise<unknown>;
+  siteIdentityRead?(payload: Record<string, unknown>): Promise<SiteIdentitySnapshot>;
   siteAdmin?(payload: Record<string, unknown>): Promise<unknown>;
   contentRead?(payload: Record<string, unknown>): Promise<unknown>;
   contentWrite?(payload: Record<string, unknown>): Promise<unknown>;
@@ -411,6 +430,7 @@ export interface PluginCapabilities {
   storageRead(args: unknown): Promise<unknown>;
   storageWrite(args: unknown): Promise<unknown>;
   agentIdentify(args: unknown): Promise<unknown>;
+  siteIdentityRead(args?: unknown): Promise<SiteIdentitySnapshot>;
   siteAdmin(args: unknown): Promise<unknown>;
 }
 
