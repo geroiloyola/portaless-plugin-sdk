@@ -554,3 +554,101 @@ test('CLI security (F-1 & F-3): rejects symlink key targets, enforces 0o600 on -
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test('F-24: sign-plugin, sign-index, and signing APIs enforce strict 1..64 char plugin IDs', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'portaless-sdk-f24-'));
+  try {
+    const keyFile = join(work, 'publisher.key.json');
+    const kg = runCliBin(['keygen', '--out', keyFile]);
+    assert.equal(kg.status, 0, kg.stderr);
+    const keys = JSON.parse(readFileSync(keyFile, 'utf8'));
+
+    const id64 = 'p' + 'a'.repeat(63);
+    const id65 = 'p' + 'a'.repeat(64);
+    assert.equal(id64.length, 64);
+    assert.equal(id65.length, 65);
+
+    // 1. 64-char ID succeeds in signPluginV2 and CLI sign-plugin
+    const dir64 = join(work, 'plugin-64');
+    mkdirSync(dir64, { recursive: true });
+    writeFileSync(
+      join(dir64, 'manifest.json'),
+      JSON.stringify({
+        id: id64,
+        name: 'Plugin 64',
+        version: '1.0.0',
+        entry: 'index.js',
+        runtime: 'javascript',
+        requestedCapabilities: [],
+      }),
+    );
+    writeFileSync(join(dir64, 'index.js'), 'return { ok: true };\n');
+
+    const sig64Path = join(work, 'sig-64.json');
+    const sp64 = runCliBin(['sign-plugin', '--dir', dir64, '--key', keyFile, '--out', sig64Path]);
+    assert.equal(sp64.status, 0, sp64.stderr);
+    const sig64 = JSON.parse(readFileSync(sig64Path, 'utf8'));
+    assert.equal(sig64.plugin.id, id64);
+
+    // 2. 65-char ID fails closed in CLI sign-plugin and signPluginV2
+    const dir65 = join(work, 'plugin-65');
+    mkdirSync(dir65, { recursive: true });
+    writeFileSync(
+      join(dir65, 'manifest.json'),
+      JSON.stringify({
+        id: id65,
+        name: 'Plugin 65',
+        version: '1.0.0',
+        entry: 'index.js',
+        runtime: 'javascript',
+        requestedCapabilities: [],
+      }),
+    );
+    writeFileSync(join(dir65, 'index.js'), 'return { ok: true };\n');
+
+    const sp65 = runCliBin(['sign-plugin', '--dir', dir65, '--key', keyFile, '--out', join(work, 'sig-65.json')]);
+    assert.equal(sp65.status, 1);
+    assert.match(sp65.stderr, /invalid plugin id/i);
+
+    const spUpper = runCliBin(['sign-plugin', '--dir', dir64, '--id', 'BadUpper', '--key', keyFile, '--out', join(work, 'sig-up.json')]);
+    assert.equal(spUpper.status, 1);
+    assert.match(spUpper.stderr, /invalid plugin id/i);
+
+    await assert.rejects(
+      () =>
+        signPluginV2(
+          {
+            plugin: { id: id65, version: '1.0.0', coreMinVersion: '>=2.4.0', capabilities: [] },
+            files: [{ path: 'manifest.json', sha256: 'a'.repeat(64) }],
+          },
+          keys,
+        ),
+      /invalid plugin\.id/i,
+    );
+
+    // 3. 65-char ID fails closed in CLI sign-index and signApplinsIndexV1
+    const badDraft = join(work, 'bad-draft.json');
+    writeFileSync(
+      badDraft,
+      JSON.stringify({
+        repoId: 'test-repo',
+        name: 'Test Repo',
+        applins: [
+          {
+            id: id65,
+            name: 'Too Long',
+            version: '1.0.0',
+            capabilities: [],
+            downloadUrl: 'https://downloads.example.org/p.tgz',
+            signature: sig64,
+          },
+        ],
+      }),
+    );
+    const si65 = runCliBin(['sign-index', '--input', badDraft, '--key', keyFile, '--out', join(work, 'idx-65.json')]);
+    assert.equal(si65.status, 1);
+    assert.match(si65.stderr, /invalid id/i);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});

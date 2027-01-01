@@ -125,10 +125,15 @@ try {
       blocks: [{ type: 'actions', items: [{ label: 'x', href: 'javascript:alert(1)' }] }],
     });
     if (uiEvil.valid) throw new Error('ui javascript: href accepted');
+    if (ui.isSafeUiFormAction('https://example.invalid/collect')) throw new Error('external form action accepted by default');
+    if (!ui.isSafeUiFormAction('/api/forms/submit')) throw new Error('same-origin form action rejected');
+    if (!ui.isSafeUiFormAction('https://api.trusted.example/hook', ['api.trusted.example'])) throw new Error('allowlisted form action rejected');
     if (ui.resolveUiText({ es: 'Hola', en: 'Hello' }, 'pt') !== 'Hello') throw new Error('ui resolveUiText fallback failed');
     // ./ui must also be reachable from the root export (v0.3.0 re-export)
     const rootUi = await import('@portaless/plugin-sdk');
     if (typeof rootUi.validateUiSurface !== 'function') throw new Error('root re-export of ./ui missing');
+    if (typeof rootUi.isSafeUiFormAction !== 'function') throw new Error('root re-export of isSafeUiFormAction missing');
+    if (typeof rootUi.isValidPluginId !== 'function') throw new Error('root re-export of isValidPluginId missing');
 
     console.log('[smoke:tarball] runtime surface OK:', total, 'capabilities,', PLUGIN_CAPABILITY_IDS.length, 'requestable, hybrid v2 + index v1 + ./isomorphic + ./ui verified');
   `;
@@ -143,6 +148,7 @@ try {
   const consumerTs = `
     import {
       capabilityRegistry, listCapabilitiesByCategory, validateManifest, PLUGIN_CAPABILITY_IDS,
+      PLUGIN_ID_RE, isValidPluginId,
       PLUGIN_SIGNATURE_V2_SCHEMA, APPLINS_INDEX_SCHEMA,
       buildPluginSignatureV2Canonical, buildApplinsIndexCanonical, computePublisherFingerprint,
       generatePublisherKeyPair, signPluginV2, verifyPluginSignatureV2, signApplinsIndexV1, verifyApplinsIndexV1,
@@ -165,8 +171,10 @@ try {
       validateUiSurface,
       validateUiBlocks,
       isSafeUiHref,
+      isSafeUiFormAction,
       isSafeUiIdentifier,
       resolveUiText,
+      type ValidateUiSurfaceOptions,
       type UiSurface,
       type UiBlock,
       type UiLocalizedText,
@@ -197,6 +205,8 @@ try {
       CapabilityHostBridge, SandboxExecutionInput, SandboxExecutionResult, SandboxAdapter,
       PluginSignatureV2, ApplinsIndexV1, ApplinsEntry, PublisherKeyPair,
       VerifyPluginV2IsomorphicOptions, VerifyApplinsIndexV1IsomorphicOptions,
+      ValidateUiSurfaceOptions,
+      typeof PLUGIN_ID_RE, typeof isValidPluginId,
       typeof PLUGIN_SIGNATURE_V2_SCHEMA, typeof APPLINS_INDEX_SCHEMA, typeof APPLINS_HYBRID_ALG,
       typeof buildPluginSignatureV2Canonical, typeof buildApplinsIndexCanonical, typeof computePublisherFingerprint,
       typeof generatePublisherKeyPair, typeof signPluginV2, typeof verifyPluginSignatureV2,
@@ -205,7 +215,7 @@ try {
       UiSurface, UiBlock, UiLocalizedText, UiActionItem, UiFieldSchema, UiValidationResult,
       UiLocale, UiTone, UiTier, UiSurfaceKind, UiSlotId,
       typeof PORTALESS_UI_SCHEMA, typeof UI_LIMITS, typeof validateUiSurface,
-      typeof validateUiBlocks, typeof isSafeUiHref, typeof isSafeUiIdentifier, typeof resolveUiText,
+      typeof validateUiBlocks, typeof isSafeUiHref, typeof isSafeUiFormAction, typeof isSafeUiIdentifier, typeof resolveUiText,
     ];
 
     const uiSurface: UiSurface = {

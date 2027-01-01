@@ -15,6 +15,7 @@ import {
   UI_ACTION_VARIANTS,
   UI_LIMITS,
   isSafeUiHref,
+  isSafeUiFormAction,
   isSafeUiIdentifier,
   validateUiBlocks,
   validateUiSurface,
@@ -987,4 +988,113 @@ test("resolveUiText: plain strings pass through; locale fallback pt -> en -> es"
   assert.equal(resolveUiText({}), "");
   assert.equal(resolveUiText({ en: "Hello" }, "zh"), "Hello");
   assert.equal(resolveUiText({ en: "Hello", es: "Hola" }), "Hello");
+});
+
+// ---------------------------------------------------------------------------
+// F-08: isSafeUiFormAction — fail-closed same-origin default + explicit host allowlist
+// ---------------------------------------------------------------------------
+
+test("F-08: isSafeUiFormAction accepts same-origin single-/ relative paths and rejects external URLs by default", () => {
+  assert.equal(isSafeUiFormAction("/api/forms/submit"), true);
+  assert.equal(isSafeUiFormAction("/api/forms/submit?formId=contact"), true);
+  assert.equal(isSafeUiFormAction("/"), true);
+
+  const rejectedByDefault = [
+    "https://example.invalid/collect",
+    "https://api.trusted.example/hook",
+    "http://api.trusted.example/hook",
+    "//evil.example/collect",
+    "/\\evil.example",
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "/api/forms submit",
+    "/api/forms\n/submit",
+    "/api/forms\0/submit",
+    "",
+    "/" + "a".repeat(UI_LIMITS.maxStringLength),
+    null,
+    123,
+  ];
+  for (const candidate of rejectedByDefault) {
+    assert.equal(
+      isSafeUiFormAction(candidate),
+      false,
+      `expected rejection by default for ${JSON.stringify(candidate)}`,
+    );
+  }
+});
+
+test("F-08: isSafeUiFormAction allows exact allowlisted https host without credentials", () => {
+  const allow = ["api.trusted.example"];
+  assert.equal(isSafeUiFormAction("https://api.trusted.example/hook", allow), true);
+  assert.equal(isSafeUiFormAction("https://API.TRUSTED.EXAMPLE/hook", allow), true);
+  assert.equal(isSafeUiFormAction("/api/forms/submit", allow), true);
+
+  // Adversarial bypasses even with allowlist
+  assert.equal(isSafeUiFormAction("https://example.invalid/collect", allow), false);
+  assert.equal(isSafeUiFormAction("https://evil.api.trusted.example/hook", allow), false);
+  assert.equal(isSafeUiFormAction("https://api.trusted.example.evil.com/hook", allow), false);
+  assert.equal(isSafeUiFormAction("https://user:pass@api.trusted.example/hook", allow), false);
+  assert.equal(isSafeUiFormAction("http://api.trusted.example/hook", allow), false);
+  assert.equal(isSafeUiFormAction("//api.trusted.example/hook", allow), false);
+});
+
+test("F-08: validateUiSurface enforces isSafeUiFormAction on UiFormBlock while preserving https on UiActionItem.href", () => {
+  const makeFormSurface = (action) => ({
+    schema: "portaless-ui/v1",
+    surface: "slot",
+    slot: "post.footer",
+    pluginId: "portaless-plugin-forms",
+    blocks: [
+      {
+        type: "form",
+        formId: "contact",
+        action,
+        fields: [{ name: "email", type: "email", label: "Email", required: true }],
+        submitLabel: "Send",
+      },
+    ],
+  });
+
+  // Positive: same-origin relative path
+  const okRelative = validateUiSurface(makeFormSurface("/api/forms/submit"));
+  assert.equal(okRelative.valid, true, JSON.stringify(okRelative.errors));
+
+  // Adversarial: external URL without allowedFormActionHosts fails closed
+  const badExternal = validateUiSurface(makeFormSurface("https://example.invalid/collect"));
+  assert.equal(badExternal.valid, false);
+  assert.ok(badExternal.errors.some((e) => e.includes(".action")));
+
+  // Adversarial: protocol-relative, javascript:, backslash fail closed
+  for (const evil of ["//evil.example/collect", "javascript:alert(1)", "/\\evil.example"]) {
+    const res = validateUiSurface(makeFormSurface(evil));
+    assert.equal(res.valid, false, `expected rejection of ${evil}`);
+  }
+
+  // Positive with explicit allowlist from network:fetch grant
+  const okAllowed = validateUiSurface(makeFormSurface("https://api.trusted.example/hook"), {
+    allowedFormActionHosts: ["api.trusted.example"],
+  });
+  assert.equal(okAllowed.valid, true, JSON.stringify(okAllowed.errors));
+
+  // Adversarial: non-allowlisted host still fails when allowlist is provided
+  const badOtherHost = validateUiSurface(makeFormSurface("https://example.invalid/collect"), {
+    allowedFormActionHosts: ["api.trusted.example"],
+  });
+  assert.equal(badOtherHost.valid, false);
+
+  // Control: navigation links (UiActionItem.href) still accept safe https://
+  const okNav = validateUiSurface({
+    schema: "portaless-ui/v1",
+    surface: "slot",
+    slot: "post.footer",
+    pluginId: "portaless-ecom-offer",
+    blocks: [
+      {
+        type: "actions",
+        items: [{ label: "External link", href: "https://example.org/docs" }],
+      },
+    ],
+  });
+  assert.equal(okNav.valid, true, JSON.stringify(okNav.errors));
 });

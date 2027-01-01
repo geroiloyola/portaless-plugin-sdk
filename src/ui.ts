@@ -181,7 +181,11 @@ export interface UiFormBlock {
   formId: string;
   /** Admin-dispatched form handler. Exactly one of `actionId` / `action`. */
   actionId?: string;
-  /** Safe https:// URL or single-/ relative path. Exactly one of `actionId` / `action`. */
+  /**
+   * Same-origin single-`/` relative path (e.g. `/api/forms/submit`) by default.
+   * Cross-origin `https://` targets are accepted only when the host explicitly
+   * passes `allowedFormActionHosts`. Exactly one of `actionId` / `action`.
+   */
   action?: string;
   fields: UiFieldSchema[];
   submitLabel: UiLocalizedText;
@@ -286,6 +290,65 @@ export function isSafeUiHref(value: unknown): value is string {
   return true;
 }
 
+/**
+ * Validates a `UiFormBlock.action` submission target (F-08).
+ *
+ * Fail-closed by default: accepts ONLY same-origin relative paths starting
+ * with a single `/` (e.g. `/api/forms/submit`; never `//evil.com`, never
+ * `/\evil.com`, no spaces or control characters, length bounded to
+ * `UI_LIMITS.maxStringLength`).
+ *
+ * Cross-origin `https://` targets are allowed ONLY when the host explicitly
+ * passes `allowedFormActionHosts` (derived from `allowedHosts` of an active
+ * `network:fetch` grant) AND `url.hostname` matches an entry in that
+ * allowlist exactly (case-insensitive, no credentials in URL).
+ */
+export function isSafeUiFormAction(
+  value: unknown,
+  allowedFormActionHosts?: readonly string[],
+): value is string {
+  if (typeof value !== "string") return false;
+  if (value.length === 0 || value.length > UI_LIMITS.maxStringLength) return false;
+  if (value.includes("\0") || value.includes("\r") || value.includes("\n")) return false;
+  if (CONTROL_OR_SPACE_RE.test(value)) return false;
+  if (value.includes("\\")) return false;
+
+  const lower = value.toLowerCase();
+  for (const scheme of FORBIDDEN_HREF_SCHEMES) {
+    if (lower.startsWith(scheme)) return false;
+  }
+
+  if (value.startsWith("/")) {
+    if (value.startsWith("//")) return false;
+    return true;
+  }
+
+  if (!lower.startsWith("https://")) return false;
+  if (!Array.isArray(allowedFormActionHosts) || allowedFormActionHosts.length === 0) {
+    return false;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:") return false;
+  if (url.username !== "" || url.password !== "") return false;
+  if (url.hostname === "") return false;
+
+  const host = url.hostname.toLowerCase();
+  for (const rawAllowed of allowedFormActionHosts) {
+    if (typeof rawAllowed !== "string") continue;
+    const normalized = rawAllowed.trim().toLowerCase();
+    if (normalized.length > 0 && normalized === host) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const UI_IDENTIFIER_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 /**
@@ -308,6 +371,7 @@ interface UiValidationContext {
   slot?: UiSlotId;
   maxBlocks: number;
   maxDepth: number;
+  allowedFormActionHosts?: readonly string[];
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -912,8 +976,8 @@ function checkFormBlock(obj: Record<string, unknown>, path: string, ctx: UiValid
       ctx.errors.push(`${path}.actionId: admin actionId is forbidden in slot surfaces; use "action".`);
     }
   }
-  if (hasAction && !isSafeUiHref(obj.action)) {
-    ctx.errors.push(`${path}.action: unsafe URL.`);
+  if (hasAction && !isSafeUiFormAction(obj.action, ctx.allowedFormActionHosts)) {
+    ctx.errors.push(`${path}.action: unsafe form action URL.`);
   }
 
   if (!hasOwn(obj, "fields")) {
@@ -1038,6 +1102,23 @@ export interface ValidateUiBlocksOptions {
   slot?: UiSlotId;
   maxBlocks?: number;
   maxDepth?: number;
+  /**
+   * Optional allowlist of external hostnames (derived from an active
+   * `network:fetch` grant's `allowedHosts`) permitted as cross-origin `https://`
+   * targets in `UiFormBlock.action`. Omit or leave empty to enforce same-origin
+   * relative paths only (fail-closed default, F-08).
+   */
+  allowedFormActionHosts?: readonly string[];
+}
+
+export interface ValidateUiSurfaceOptions {
+  /**
+   * Optional allowlist of external hostnames (derived from an active
+   * `network:fetch` grant's `allowedHosts`) permitted as cross-origin `https://`
+   * targets in `UiFormBlock.action`. Omit or leave empty to enforce same-origin
+   * relative paths only (fail-closed default, F-08).
+   */
+  allowedFormActionHosts?: readonly string[];
 }
 
 /**
@@ -1059,6 +1140,7 @@ export function validateUiBlocks(
       options?.maxBlocks ??
       (surface === "slot" ? UI_LIMITS.maxBlocksSlot : UI_LIMITS.maxBlocksAdmin),
     maxDepth: options?.maxDepth ?? UI_LIMITS.maxDepth,
+    allowedFormActionHosts: options?.allowedFormActionHosts,
   };
   checkBlocks(raw, "blocks", ctx, 1);
   return { valid: ctx.errors.length === 0, errors: ctx.errors };
@@ -1069,7 +1151,10 @@ export function validateUiBlocks(
  * prototype-pollution key rejection, per-surface rules, array limits, max
  * disclosure depth, key uniqueness, and safe URLs/identifiers.
  */
-export function validateUiSurface(raw: unknown): UiValidationResult {
+export function validateUiSurface(
+  raw: unknown,
+  options?: ValidateUiSurfaceOptions,
+): UiValidationResult {
   const errors: string[] = [];
   if (!isPlainRecord(raw)) {
     return { valid: false, errors: ["surface: expected an object."] };
@@ -1113,6 +1198,7 @@ export function validateUiSurface(raw: unknown): UiValidationResult {
     slot,
     maxBlocks: surface === "slot" ? UI_LIMITS.maxBlocksSlot : UI_LIMITS.maxBlocksAdmin,
     maxDepth: UI_LIMITS.maxDepth,
+    allowedFormActionHosts: options?.allowedFormActionHosts,
   };
 
   if (hasOwn(raw, "title")) {

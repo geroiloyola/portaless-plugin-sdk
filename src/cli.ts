@@ -24,8 +24,10 @@ import { basename, dirname, join, resolve } from "node:path";
 import {
   APPLINS_HYBRID_ALG,
   APPLINS_INDEX_SCHEMA,
+  PLUGIN_ID_RE,
   PLUGIN_SIGNATURE_V2_SCHEMA,
   computePublisherFingerprint,
+  isValidPluginId,
   type ApplinsEntry,
 } from "./canonical.js";
 import {
@@ -339,6 +341,10 @@ async function cmdSignPlugin(args: string[], io: CliIo): Promise<number> {
 
   if (!id || !version) {
     io.stderr("Error: plugin id and version are required (provide manifest.json or --id and --version)");
+    return 1;
+  }
+  if (!isValidPluginId(id)) {
+    io.stderr(`Error: invalid plugin id "${id}" (must match ${PLUGIN_ID_RE}, 1..64 chars)`);
     return 1;
   }
 
