@@ -21,6 +21,7 @@ import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import {
   APPLINS_HYBRID_ALG,
   APPLINS_INDEX_SCHEMA,
+  PLUGIN_ID_RE,
   PLUGIN_SIGNATURE_V2_SCHEMA,
   buildApplinsIndexCanonical,
   buildPluginSignatureV2Canonical,
@@ -30,6 +31,7 @@ import {
   encodeBase64Url,
   isValidHttpsDownloadUrl,
   isValidKid,
+  isValidPluginId,
   isValidPublisherDid,
   isValidSha256Hex,
   rawEd25519ToDidKey,
@@ -405,6 +407,9 @@ export async function signPluginV2(
   if (!isNonEmptyTrimmedString(id) || !isNonEmptyTrimmedString(version) || !isNonEmptyTrimmedString(coreMinVersion)) {
     throw new Error("signPluginV2: plugin.id, plugin.version, and plugin.coreMinVersion must be non-empty strings");
   }
+  if (!isValidPluginId(id.trim())) {
+    throw new Error(`signPluginV2: invalid plugin.id "${id}" (must match ${PLUGIN_ID_RE}, 1..64 chars)`);
+  }
   if (!Array.isArray(capabilities) || !capabilities.every((c) => typeof c === "string")) {
     throw new Error("signPluginV2: plugin.capabilities must be an array of strings");
   }
@@ -535,6 +540,9 @@ export async function verifyPluginSignatureV2(
 
   if (!pluginId || !version || !coreMinVersion || !capabilities) {
     return fail("invalid_v2_plugin_meta", ctx);
+  }
+  if (!isValidPluginId(pluginId)) {
+    return fail("invalid_v2_plugin_id", ctx);
   }
 
   if (
@@ -694,6 +702,11 @@ export async function signApplinsIndexV1(
     ) {
       throw new Error(`signApplinsIndexV1: entry[${i}] requires non-empty id, name, and version`);
     }
+    if (!isValidPluginId(entry.id.trim())) {
+      throw new Error(
+        `signApplinsIndexV1: entry "${entry.id}" has invalid id (must match ${PLUGIN_ID_RE}, 1..64 chars)`
+      );
+    }
     if (!Array.isArray(entry.capabilities) || !entry.capabilities.every((c) => typeof c === "string")) {
       throw new Error(`signApplinsIndexV1: entry "${entry.id}" capabilities must be a string array`);
     }
@@ -722,6 +735,7 @@ export async function signApplinsIndexV1(
       capabilities: [...entry.capabilities],
       ...(entry.egress !== undefined ? { egress: entry.egress } : {}),
       downloadUrl: entry.downloadUrl,
+      ...(typeof entry.manifestJson === "string" ? { manifestJson: entry.manifestJson } : {}),
       signature: entry.signature,
     });
   }
@@ -921,6 +935,18 @@ export async function verifyApplinsIndexV1(
     const entryId = isNonEmptyTrimmedString(entry.id) ? entry.id.trim() : "unknown";
     const entryVersion = isNonEmptyTrimmedString(entry.version) ? entry.version.trim() : "0.0.0";
     const downloadUrl = typeof entry.downloadUrl === "string" ? entry.downloadUrl : null;
+
+    if (!isValidPluginId(entryId)) {
+      invalidEntries += 1;
+      entries.push({
+        id: entryId,
+        version: entryVersion,
+        downloadUrl,
+        ok: false,
+        reason: "invalid_plugin_id",
+      });
+      continue;
+    }
 
     if (!isValidHttpsDownloadUrl(entry.downloadUrl)) {
       invalidEntries += 1;

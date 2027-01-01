@@ -51,6 +51,7 @@ export interface ApplinsEntry {
   capabilities: string[];
   egress?: "none" | "declared" | string;
   downloadUrl: string;
+  manifestJson?: string;
   signature: PluginSignatureV2;
 }
 
@@ -285,6 +286,19 @@ export async function computePublisherFingerprint(input: {
 // ---------------------------------------------------------------------------
 // Fail-closed validators
 // ---------------------------------------------------------------------------
+
+/**
+ * Canonical plugin identifier pattern (1 to 64 characters, lowercase ASCII).
+ * Matches `UI_IDENTIFIER_RE` (`isSafeUiIdentifier`) in `./ui.ts` and Core's
+ * `PLUGIN_ID_RE` so any valid plugin ID works across manifests, signatures,
+ * installer, runtime, and declarative UI surfaces (F-24).
+ */
+export const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+/** Validates a canonical plugin identifier (1..64 chars, `/^[a-z0-9][a-z0-9._-]{0,63}$/`). */
+export function isValidPluginId(value: unknown): value is string {
+  return typeof value === "string" && PLUGIN_ID_RE.test(value);
+}
 
 /** Validates a lowercase 64-character hexadecimal SHA-256 digest. */
 export function isValidSha256Hex(value: unknown): value is string {

@@ -21,6 +21,7 @@ import {
   didKeyToRawEd25519,
   isValidHttpsDownloadUrl,
   isValidKid,
+  isValidPluginId,
   isValidPublisherDid,
   isValidSha256Hex,
   type ApplinsEntry,
@@ -246,6 +247,9 @@ export async function verifyPluginSignatureV2(
 
   if (!pluginId || !version || !coreMinVersion || !capabilities) {
     return fail("invalid_v2_plugin_meta", ctx);
+  }
+  if (!isValidPluginId(pluginId)) {
+    return fail("invalid_v2_plugin_id", ctx);
   }
 
   if (
@@ -553,6 +557,18 @@ export async function verifyApplinsIndexV1(
     const entryId = isNonEmptyTrimmedString(entry.id) ? entry.id.trim() : "unknown";
     const entryVersion = isNonEmptyTrimmedString(entry.version) ? entry.version.trim() : "0.0.0";
     const downloadUrl = typeof entry.downloadUrl === "string" ? entry.downloadUrl : null;
+
+    if (!isValidPluginId(entryId)) {
+      invalidEntries += 1;
+      entries.push({
+        id: entryId,
+        version: entryVersion,
+        downloadUrl,
+        ok: false,
+        reason: "invalid_plugin_id",
+      });
+      continue;
+    }
 
     if (!isValidHttpsDownloadUrl(entry.downloadUrl)) {
       invalidEntries += 1;

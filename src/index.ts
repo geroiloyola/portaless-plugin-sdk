@@ -239,7 +239,14 @@ export interface CapabilityRequest {
   reason: string;
 }
 
+import { PLUGIN_ID_RE } from "./canonical.js";
+
 export interface PluginManifest {
+  /**
+   * Optional canonical plugin identifier (`1..64` chars, `/^[a-z0-9][a-z0-9._-]{0,63}$/`).
+   * When omitted, `name` acts as the canonical identifier.
+   */
+  id?: string;
   name: string;
   version: string;
   entry: string;
@@ -313,6 +320,14 @@ export function validateManifest(manifest: PluginManifest): ManifestValidationRe
 
   if (!manifest.name) errors.push('Falta "name" en el manifiesto.');
   if (!manifest.entry) errors.push('Falta "entry" en el manifiesto.');
+
+  if (manifest.id !== undefined) {
+    if (typeof manifest.id !== "string" || !PLUGIN_ID_RE.test(manifest.id)) {
+      errors.push('"id" debe cumplir /^[a-z0-9][a-z0-9._-]{0,63}$/ (1 a 64 caracteres).');
+    }
+  } else if (typeof manifest.name === "string" && manifest.name.length > 0 && !PLUGIN_ID_RE.test(manifest.name)) {
+    errors.push('Sin "id", "name" actúa como identificador canónico y debe cumplir /^[a-z0-9][a-z0-9._-]{0,63}$/ (1 a 64 caracteres).');
+  }
 
   if (manifest.engines !== undefined) {
     if (typeof manifest.engines !== "object" || manifest.engines === null) {
@@ -420,6 +435,10 @@ export type PluginFetchAllowed = (url: string, opts?: unknown) => Promise<string
 
 /** The `capabilities.*` handlers injected into the plugin isolate. */
 export interface PluginCapabilities {
+  /** Explicit frozen list of granted capability IDs exposed by the sandbox (F-12). */
+  readonly granted?: readonly CapabilityId[];
+  /** Legacy alias for `granted`. */
+  readonly grantedCapabilities?: readonly CapabilityId[];
   readContent(args: unknown): Promise<unknown>;
   writeContent(args: unknown): Promise<unknown>;
   mediaRead(args: unknown): Promise<unknown>;
@@ -455,6 +474,7 @@ export {
   APPLINS_HYBRID_ALG,
   APPLINS_INDEX_DOMAIN,
   APPLINS_INDEX_SCHEMA,
+  PLUGIN_ID_RE,
   PLUGIN_SIGNATURE_V2_DOMAIN,
   PLUGIN_SIGNATURE_V2_SCHEMA,
   base58Decode,
@@ -468,6 +488,7 @@ export {
   encodeBase64Url,
   isValidHttpsDownloadUrl,
   isValidKid,
+  isValidPluginId,
   isValidPublisherDid,
   isValidSha256Hex,
   rawEd25519ToDidKey,
